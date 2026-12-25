@@ -15,19 +15,31 @@ magpie-cli
 1. 首次运行时填写网关根地址（建议 HTTPS，不含 `/v1`）。验证密钥、读取远程列表后保存。已有 `MAGPIE_SERVER` / `MAGPIE_GATEWAY_KEY` 时优先使用环境变量。
 2. 选择一个 Agent。默认显示已检测到的配置目录；新安装尚未创建目录时选择「显示未检测到的 Agent」。
 3. 进入「模型配置」，每项操作都会先预览、确认后才写入：
-   - **同步模型**：拉取网关模型列表后多选要启用的模型（默认勾选当前可见的全部模型，空格勾选）。全部勾选表示使用全部模型，以后新增的模型自动包含；只勾选子集则仅同步指定 ID。尚未设置默认模型，或原默认模型不在所选列表中时，会接着让你从中选择默认模型。不写入模型列表的 Agent（Claude Code、Codex、Hermes）只刷新网关配置。
-   - **设置默认模型**：从已同步的模型中选择默认模型。
-   - Claude Code 另有 Opus / Sonnet / Haiku / Small Fast 档位，Codex 有推理强度，pi 有凭据方式。接入 Claude Code 时会顺带清空 `CLAUDE_CODE_MODEL_CAPABILITIES`、`ANTHROPIC_*_MODEL_NAME` 等第三方路由残留的模型覆盖键（预览中标注「清空外来模型覆盖」，「恢复接入前配置」可还原）；`--model-only` 保持最小改动、不清空。
+   - **同步模型**：拉取网关模型列表后多选要启用的模型（默认勾选当前可见的全部模型，空格勾选）。全部勾选表示使用全部模型，以后新增的模型自动包含；只勾选子集则仅同步指定 ID。尚未设置默认模型，或原默认模型不在所选列表中时，会接着让你从中选择默认模型。Codex、Hermes 只刷新网关配置。
+     - Claude Code 将勾选结果写入用户设置的顶层 `modelPicker`，替换 `/model` 内建列表。首次覆盖不同的自定义列表需额外确认。恢复接入前配置时还原原列表，原先没有则移除。
+   - **设置默认模型**：在菜单中从已同步的模型中选择默认模型。Claude Code 的 Opus / Sonnet / Haiku / Small Fast 等档位键跟随默认模型，不再单独设置。
+   - Codex 另有推理强度，pi 有凭据方式。接入 Claude Code 时会顺带清空 `CLAUDE_CODE_MODEL_CAPABILITIES`、`ANTHROPIC_*_MODEL_NAME` 等第三方路由残留的模型覆盖键（预览中标注「清空外来模型覆盖」，「恢复接入前配置」可还原）；`--model-only` 保持最小改动、不清空。
 4. 预览里可以查看字段明细，选择「确认应用」后写入；遇到现有配置冲突需要额外确认。写入前自动备份。
 5. 重启该 Agent 会话，实际验证可用后再停用本地中转，避免两个工具继续改写同一份文件。
 
 方向键移动，Enter 确认，Esc 返回，搜索框直接输入，模型列表用空格勾选；普通菜单按 `q` 退出。非交互运行不弹出菜单。
 
+Claude Code 需要支持 [`modelPicker`](https://code.claude.com/docs/en/settings-reference#modelpicker) 的版本。`/model` 仍可能显示 Default 和当前模型；`availableModels` 等已有策略仍然有效。本工具不修改这些策略。命令行也可启用候选列表：
+
+```bash
+magpie-cli sync --agent claude-code --model-picker all --dry-run
+magpie-cli sync --agent claude-code --model-picker all
+# 或指定子集（将示例替换为网关返回的 ID）
+magpie-cli sync --agent claude-code --model-picker group/one,group/two
+```
+
+后续普通 `sync` 沿用候选偏好。`--model-only` 和 `--no-providers` 不刷新候选列表，也不能与 `--model-picker` 同用。
+
 ## 支持范围
 
 | Agent ID | 主要目标 | 支持的偏好 |
 | --- | --- | --- |
-| `claude-code` | `~/.claude/settings.json` 的 `env` | 主模型、Opus / Sonnet / Haiku / Small Fast 档位 |
+| `claude-code` | `~/.claude/settings.json` 的 `env` 和可选 `modelPicker` | 主模型（档位跟随默认）、`/model` 候选列表 |
 | `codex` | `~/.codex/config.toml`，`model_providers.magpie` | 默认模型、推理强度；网关须支持 Responses API |
 | `opencode` | `~/.config/opencode/opencode.json` 或 `.jsonc` | 默认模型、可见模型 |
 | `pi` | `~/.pi/agent/models.json` 和 `settings.json` | 默认模型、可见模型 |

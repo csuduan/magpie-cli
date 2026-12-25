@@ -3,7 +3,7 @@ import { hubUrl } from '../agents/shapes.js';
 import { planSync } from '../plan.js';
 import { probeHub } from '../mcp.js';
 import { listGatewayModels } from '../server.js';
-import { inspectAgent, needsLaunchEnv, visibleModels } from '../management.js';
+import { inspectAgent, needsLaunchEnv, selectedModels } from '../management.js';
 import { displayPath } from '../fsx.js';
 import { say, EXIT, usageError } from '../ui.js';
 import { loadContext, parseAgentList } from './util.js';
@@ -50,10 +50,11 @@ export async function runStatus(env, args, doctor = false) {
             const current = await inspectAgent(env, a);
             st.model = current.model;
             const p = current.snapshot.profile?.preferences;
-            const models = visibleModels(p ?? {}, list.models);
-            if (error || !models.length) {
+            const models = selectedModels(p?.models, list.models) ?? list.models;
+            const picker = selectedModels(p?.pickerModels, list.models);
+            if (error || !models.length || picker?.length === 0) {
                 st.state = 'error';
-                st.details.push(error ?? '可见模型均已失效');
+                st.details.push(error ?? (picker?.length === 0 ? '候选模型均已失效，请重新选择' : '可见模型均已失效'));
             }
             else if (current.managed) {
                 const plan = await planSync({ env, config, settings, gatewayModels: models }, {
@@ -62,7 +63,7 @@ export async function runStatus(env, args, doctor = false) {
                     includeProviders: true,
                     model: p?.model ?? config.model,
                     modelOnly: p?.modelOnly,
-                    tiers: p?.tiers,
+                    pickerModels: picker,
                     effort: p?.effort,
                     literalKey: p?.literalKey,
                 });
@@ -74,7 +75,7 @@ export async function runStatus(env, args, doctor = false) {
                             ? 'ok'
                             : 'error';
                 st.details.push(...plan.skipped.map((s) => s.reason), ...[...plan.conflicts, ...plan.ops].filter((o) => o.action !== 'keep').map((o) => o.summary));
-                if ([p?.model, ...Object.values(p?.tiers ?? {})].some((id) => id && !models.includes(id))) {
+                if (p?.model && !models.includes(p.model)) {
                     st.state = 'error';
                     st.details.push('已配置的模型不在远程列表');
                 }

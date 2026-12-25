@@ -35,6 +35,16 @@ export async function runSync(env, args, useModel) {
     if (includeProviders && current.local && current.model && !model)
         throw new CliError('当前配置指向本地端点；请用 use <模型> --agent <id> 指定目标模型。');
     const preferences = { ...old, model };
+    const picker = flagValue(args, 'model-picker')?.trim();
+    if (picker !== undefined) {
+        if (a.id !== 'claude-code' || !includeProviders || args.flags['model-only'])
+            throw usageError('--model-picker 仅支持 Claude Code 完整同步，不能与 --model-only 或 --no-providers 同用。');
+        const ids = picker.split(',').map((id) => id.trim());
+        if (ids.includes(''))
+            throw usageError('--model-picker 需要 all 或逗号分隔的模型 ID。');
+        preferences.pickerModels = picker === 'all' ? 'all' : [...new Set(ids)];
+        delete preferences.modelOnly;
+    }
     if (args.flags['literal-key']) {
         if (a.id !== 'pi')
             throw usageError('--literal-key 仅支持 pi；其余客户端只认启动环境变量。');
@@ -44,7 +54,6 @@ export async function runSync(env, args, useModel) {
         if (a.id !== 'claude-code' || !model)
             throw usageError('--model-only 要求选择 Claude Code 并指定模型。');
         preferences.modelOnly = true;
-        delete preferences.tiers;
     }
     const plan = await prepareSync(env, config, settings, a, current.snapshot, preferences, {
         includeProviders,

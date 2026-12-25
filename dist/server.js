@@ -45,5 +45,5 @@ export async function listGatewayModels(server, key, timeoutMs = 8000) {
         .map((m) => (m !== null && typeof m === 'object' ? m['id'] : undefined))
         .filter((id) => typeof id === 'string' && id.trim().length > 0 && !/[\x00-\x1f\x7f-\x9f]/.test(id))
         .sort((a, b) => a.localeCompare(b));
-    return { models };
+    return { models: [...new Set(models)] };
 }

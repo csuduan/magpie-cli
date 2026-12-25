@@ -9,7 +9,7 @@ import {
   needsLaunchEnv,
   prepareReset,
   prepareSync,
-  visibleModels,
+  selectedModels,
   type Preferences,
 } from './management.js';
 import type { Plan } from './plan.js';
@@ -19,7 +19,6 @@ import { CliError, EXIT } from './ui.js';
 
 const item = (id: string, label = id): Choice => ({ id, label });
 const back = item('back', '返回');
-const tiers = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fast: 'Small Fast' } as const;
 type Inspection = Awaited<ReturnType<typeof inspectAgent>>;
 
 function summary(current: Inspection) {
@@ -207,18 +206,17 @@ async function modelSettings(
   current: Inspection,
 ) {
   const settings = credentials(env, config);
-  // 只有 provider 条目内嵌模型列表的 Agent（opencode / pi / dsh 及同形状的自定义 Agent）需要多选。
-  const selectable = providerSpecFor(a)?.needsModels === true;
+  const claude = a.id === 'claude-code';
+  const selectable = claude || providerSpecFor(a)?.needsModels === true;
   for (;;) {
     const prefs: Preferences = structuredClone(current.snapshot.profile?.preferences ?? {});
-    delete prefs.modelOnly; // 菜单明确展示并管理所有档位。
+    delete prefs.modelOnly;
+    const selection = claude ? prefs.pickerModels : prefs.models;
+    const listLabel = Array.isArray(selection) ? `已选 ${selection.length} 个` : '全部';
     const choices = [
-      item('sync', `同步模型    ${selectable ? (prefs.models ? `已选 ${prefs.models.length} 个` : '全部') : '刷新网关配置'}`),
+      item('sync', `同步模型    ${selectable ? listLabel : '刷新网关配置'}`),
       item('model', `设置默认模型    ${prefs.model || '未设置'}`),
     ];
-    if (a.id === 'claude-code')
-      for (const [id, label] of Object.entries(tiers))
-        choices.push(item(id, `${label} 档位    ${prefs.tiers?.[id as keyof typeof tiers] ?? '跟随默认'}`));
     if (a.id === 'codex') choices.push(item('effort', `推理强度    ${prefs.effort ?? '保持现状'}`));
     if (a.id === 'pi')
       choices.push(item('cred', `凭据方式    ${prefs.literalKey ? '写入配置文件（明文）' : '环境变量引用'}`));
@@ -267,13 +265,16 @@ async function modelSettings(
       if (choice === 'sync' || choice === 'cred') {
         ui.busy('读取远程模型');
         const models = await gatewayModels(settings);
+        let visible = models;
         if (selectable) {
-          // 默认勾选当前可见的模型；全选 = 使用全部模型（自动包含以后新增的模型）。
-          const checked = new Set(visibleModels(p, models));
+          const checked = new Set(selectedModels(selection, models) ?? models);
           const done = await ui.choose(
             `${a.label} / 选择要启用的模型`,
             models.map((m) => item(m)),
-            ['空格勾选，Enter 完成。全部勾选 = 自动包含以后新增的模型。'],
+            [
+              ...(claude ? ['所选模型将替换 /model 内建列表。'] : []),
+              '空格勾选，Enter 完成。全部勾选 = 自动包含以后新增的模型。',
+            ],
             { search: true, checked },
           );
           if (!done) continue;
@@ -281,10 +282,12 @@ async function modelSettings(
             await ui.message('未更新', ['至少勾选一个模型。']);
             continue;
           }
-          if (checked.size < models.length) p.models = models.filter((m) => checked.has(m));
+          visible = models.filter((m) => checked.has(m));
+          const subset = visible.length < models.length ? visible : undefined;
+          if (claude) p.pickerModels = subset ?? 'all';
+          else if (subset) p.models = subset;
           else delete p.models;
         }
-        const visible = visibleModels(p, models);
         if (!visible.includes(p.model ?? '')) {
           const model = await ui.choose(
             `${a.label} / 选择默认模型`,
@@ -295,8 +298,9 @@ async function modelSettings(
           if (model === undefined) continue;
           p.model = model;
         }
+        const summary = visible.length === models.length ? `全部 ${models.length} 个（自动包含新增）` : visible.join(', ');
         await apply('同步模型', [
-          `模型列表：${selectable ? (p.models ? p.models.join(', ') : `全部 ${models.length} 个（自动包含新增）`) : '不写入该 Agent 的配置'}`,
+          ...(selectable ? [`${claude ? '替换 /model 内建列表' : '模型列表'}：${summary}`] : []),
           `默认模型：${prefs.model && prefs.model !== p.model ? `${prefs.model} → ` : ''}${p.model}`,
         ]);
         current = await inspectAgent(env, a);
@@ -305,7 +309,7 @@ async function modelSettings(
       if (choice === 'model') {
         ui.busy('读取远程模型');
         const models = await gatewayModels(settings);
-        const visible = visibleModels(p, models);
+        const visible = selectedModels(selection, models) ?? models;
         if (!visible.length) {
           await ui.message('没有可选模型', ['已同步的模型均已不可用，请先用「同步模型」重新选择。']);
           continue;
@@ -313,7 +317,7 @@ async function modelSettings(
         const model = await ui.choose(
           `${a.label} / 选择默认模型`,
           visible.map((m) => item(m)),
-          p.models ? ['只能从已同步的模型中选择；更换列表请用「同步模型」。'] : [],
+          Array.isArray(selection) ? ['只能从已同步的模型中选择；更换列表请用「同步模型」。'] : [],
           { search: true, initial: p.model },
         );
         if (model === undefined) continue;
@@ -322,7 +326,7 @@ async function modelSettings(
         current = await inspectAgent(env, a);
         continue;
       }
-      // 档位和推理强度随默认模型一起写入。
+      // 推理强度随默认模型一起写入。
       if (!prefs.model) {
         await ui.message('请先设置默认模型', ['在「设置默认模型」中选择后，才能配置该项。']);
         continue;
@@ -334,21 +338,6 @@ async function modelSettings(
         if (selected === undefined) continue;
         p.effort = selected;
         await apply('推理强度', [`推理强度：${prefs.effort ?? '保持现状'} → ${p.effort}`]);
-        current = await inspectAgent(env, a);
-      }
-      if (Object.hasOwn(tiers, choice)) {
-        const id = choice as keyof typeof tiers;
-        ui.busy('读取远程模型');
-        const models = await gatewayModels(settings);
-        const selected = await ui.choose(tiers[id], [item('', '跟随默认模型'), ...models.map((m) => item(m))], [], {
-          search: true,
-          initial: p.tiers?.[id],
-        });
-        if (selected === undefined) continue;
-        p.tiers ??= {};
-        if (selected) p.tiers[id] = selected;
-        else delete p.tiers[id];
-        await apply(`${tiers[id]} 档位`, [`${tiers[id]}：${prefs.tiers?.[id] ?? '跟随默认'} → ${selected || '跟随默认'}`]);
         current = await inspectAgent(env, a);
       }
     } catch (err) {

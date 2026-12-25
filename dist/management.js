@@ -76,6 +76,8 @@ function assertTarget(a, f) {
     const targets = [a.provider, a.provider?.model];
     const expected = targets.some((t) => t && t.file === f.file && t.format === f.format && canonicalEqual(t.path, f.path)) ||
         (a.env && a.env.file === f.file && f.format === 'json' && canonicalEqual(a.env.envPath, f.path)) ||
+        (a.id === 'claude-code' && a.env?.file === f.file && f.format === 'json' && f.key === undefined &&
+            canonicalEqual(f.path, ['modelPicker'])) ||
         (a.id === 'opencode' && a.provider?.file === f.file && canonicalEqual(f.path, ['model']));
     if (!expected)
         throw new CliError(`${a.label} 配置路径已变更，请先切回原路径再还原。`);
@@ -112,8 +114,11 @@ export async function gatewayModels(settings) {
         throw new CliError(list.detail ?? '网关未返回可用模型，未写入任何配置。');
     return list.models;
 }
-export function visibleModels(prefs, models) {
-    return prefs.models ? models.filter((id) => prefs.models.includes(id)) : models;
+// undefined 表示尚未托管；空数组表示已选的模型全部下架。
+export function selectedModels(selection, models) {
+    if (selection === undefined)
+        return undefined;
+    return selection === 'all' ? models : models.filter((id) => selection.includes(id));
 }
 // CLI 保存的凭据不会自动传给 Agent 进程。同步和诊断必须按同一种凭据方式判断。
 export function needsLaunchEnv(a, prefs) {
@@ -133,13 +138,20 @@ export async function prepareSync(env, config, settings, a, snapshot, preference
             : `${a.label} 在运行时读取启动环境的 MAGPIE_GATEWAY_KEY（配置里只保存引用）。当前环境未设置或与网关密钥不一致：请先 export MAGPIE_GATEWAY_KEY（与网关密钥一致），再重启 magpie-cli 与该 Agent。`);
     }
     const models = await gatewayModels(settings);
-    const visible = visibleModels(preferences, models);
+    const visible = selectedModels(preferences.models, models) ?? models;
+    const picker = providers && !preferences.modelOnly ? selectedModels(preferences.pickerModels, models) : undefined;
+    if (picker?.length === 0)
+        throw new CliError('候选模型均已不可用，请用「同步模型」重新选择。');
+    if (picker && Array.isArray(preferences.pickerModels) &&
+        !canonicalEqual(preferences.pickerModels, snapshot.profile?.preferences.pickerModels)) {
+        const missing = preferences.pickerModels.filter((id) => !models.includes(id));
+        if (missing.length)
+            throw new CliError(`候选模型不在网关列表：${missing.join(', ')}`);
+    }
     if (!visible.length)
         throw new CliError('选中的模型均已不可用，请用「同步模型」重新选择。');
-    for (const id of [preferences.model, ...Object.values(preferences.tiers ?? {})]) {
-        if (id && !visible.includes(id))
-            throw new CliError(`模型 ${id} 不在可用列表，请重新选择。`);
-    }
+    if (preferences.model && !visible.includes(preferences.model))
+        throw new CliError(`模型 ${preferences.model} 不在可用列表，请重新选择。`);
     if (preferences.model && a.provider && !providerSpecFor(a)?.model)
         throw usageError(`${a.label} 不支持设置默认模型。`);
     const plan = await planSync({ env, config, settings, gatewayModels: visible }, {
@@ -150,7 +162,7 @@ export async function prepareSync(env, config, settings, a, snapshot, preference
         modelOnly: preferences.modelOnly,
         literalKey: literal,
         model: preferences.model,
-        tiers: preferences.tiers,
+        pickerModels: picker,
         effort: preferences.effort,
     });
     if (plan.conflicts.length)

@@ -66,7 +66,8 @@ export interface SyncOptions {
     model?: string;
     /** claude 档位：true = 只写 ANTHROPIC_MODEL；false = 全部档位（官方习惯）。 */
     modelOnly?: boolean;
-    tiers?: Partial<Record<'opus' | 'sonnet' | 'haiku' | 'fast', string>>;
+    /** Claude Code /model 候选项；未指定时不接管 modelPicker。 */
+    pickerModels?: string[];
     effort?: string;
     /** pi 专用：把网关密钥明文写入 models.json（环境变量不可用时）。 */
     literalKey?: boolean;

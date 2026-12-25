@@ -16,6 +16,7 @@ const HELP = `${NAME} ${VERSION} — 单 Agent 网关配置管理
   magpie-cli models                     查看模型
   magpie-cli use <模型> --agent pi      接入或切换该 Agent，并记住选择
   magpie-cli sync --agent pi            按该 Agent 的偏好刷新（--model 可改默认模型）
+  magpie-cli sync --agent claude-code --model-picker all   用网关模型替换 /model 内建列表（也可指定 id1,id2）
   magpie-cli reset --agent pi           还原原生模型默认配置（别名 unlink）
   magpie-cli reset --agent pi --original 恢复接入前配置
   magpie-cli status [--json] [--probe]  查看状态；--probe 额外探测 MCP
@@ -35,7 +36,7 @@ const write = `${target} yes dry-run force`;
 const network = 'server key';
 const flagsFor = {
     init: `${network} save-key model`,
-    sync: `${network} ${write} model model-only literal-key mcp no-mcp no-providers`,
+    sync: `${network} ${write} model model-only model-picker literal-key mcp no-mcp no-providers`,
     use: `${network} ${write} model-only literal-key`,
     models: network,
     status: `${network} ${target} json probe`,
@@ -64,7 +65,7 @@ function parseArgs(argv) {
         const [name, ...rest] = tok.slice(2).split('=');
         if (!name || name in flags)
             throw usageError(`重复或无效选项：--${name}`);
-        if (['agent', 'agents', 'model', 'server', 'key', 'prune'].includes(name)) {
+        if (['agent', 'agents', 'model', 'model-picker', 'server', 'key', 'prune'].includes(name)) {
             const arg = rest.length ? rest.join('=') : argv[++i];
             if (!arg?.trim() || arg.startsWith('--'))
                 throw usageError(`--${name} 缺少参数`);

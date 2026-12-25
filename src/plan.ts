@@ -95,7 +95,8 @@ export interface SyncOptions {
   model?: string;
   /** claude 档位：true = 只写 ANTHROPIC_MODEL；false = 全部档位（官方习惯）。 */
   modelOnly?: boolean;
-  tiers?: Partial<Record<'opus' | 'sonnet' | 'haiku' | 'fast', string>>;
+  /** Claude Code /model 候选项；未指定时不接管 modelPicker。 */
+  pickerModels?: string[];
   effort?: string;
   /** pi 专用：把网关密钥明文写入 models.json（环境变量不可用时）。 */
   literalKey?: boolean;
@@ -240,6 +241,14 @@ async function planFileEntry(input: FileEntryInput, state: CliState, settings: R
     conflictReason: reason,
   });
 
+  // 候选列表不是网关条目，不能按 URL 推断归属；也要保护已被手动删除的列表。
+  if (target === 'modelPicker' && !force) {
+    const current = getJsoncValue(effective, path);
+    const tracked = rec?.file === file && canonicalEqual(rec.path, path);
+    if (current === undefined && tracked) return conflictOp('modelPicker 已被外部删除，继续将重新写入。');
+    if (current !== undefined && !canonicalEqual(current, desired) && (!tracked || rec.hash !== canonicalHash(current)))
+      return conflictOp('现有 modelPicker 非本工具写入或已被修改，继续将替换整个候选列表。');
+  }
   if (!existed) {
     const next = mode === 'value'
       ? setJsoncValue(effective, path, desired).text
@@ -488,12 +497,6 @@ async function planEnvKeys(
   if (includeProviders) Object.assign(desiredKeys, buildClaudeEnvKeys(settings.server, settings.key));
   if (opts.model !== undefined) {
     Object.assign(desiredKeys, buildClaudeModelKeys(opts.model, { modelOnly: opts.modelOnly }));
-    if (!opts.modelOnly && opts.tiers) {
-      const names = { opus: 'DEFAULT_OPUS', sonnet: 'DEFAULT_SONNET', haiku: 'DEFAULT_HAIKU', fast: 'SMALL_FAST' } as const;
-      for (const name of Object.keys(names) as (keyof typeof names)[]) {
-        if (opts.tiers[name]) desiredKeys[`ANTHROPIC_${names[name]}_MODEL`] = opts.tiers[name];
-      }
-    }
   }
   const found = await readFileIfExists(target.file);
   const existed = found !== undefined;
@@ -684,6 +687,20 @@ export async function planSync(input: PlanContextInput, opts: SyncOptions): Prom
       const op = await planEnvKeys(adapter, adapter.env, settings, state, { ...opts, includeProviders }, opts.force === true);
       if (op.action === 'conflict') conflicts.push(op);
       else ops.push(op);
+      if (includeProviders && !opts.modelOnly && opts.pickerModels !== undefined) {
+        if (!opts.pickerModels.length) throw usageError('至少选择一个候选模型。');
+        const picker = await planFileEntry({
+          stateKey: `${adapter.id}:modelPicker`, kind: 'model-keys', target: 'modelPicker',
+          agent: adapter.id, agentLabel: adapter.label, file: adapter.env.file, format: 'json',
+          path: ['modelPicker'], mode: 'value', force: opts.force === true, noun: '候选模型 modelPicker',
+          desired: {
+            replaceBuiltInOptions: true,
+            options: opts.pickerModels.map((model) => ({ model, label: model })),
+          },
+        }, state, settings, op.nextContent);
+        if (picker.action === 'conflict') conflicts.push(picker);
+        else ops.push(picker);
+      }
     }
 
     // MCP hub（可选项）
@@ -815,6 +832,20 @@ export async function planUnlink(input: PlanContextInput, opts: UnlinkOptions): 
     }
     // claude env 键
     if (adapter.env !== undefined) {
+      if (adapter.id === 'claude-code') {
+        const file = adapter.env.file;
+        const picker = await planEntryRemove(
+          adapter, { file, format: 'json', path: ['modelPicker'], mode: 'value' },
+          settings, state, `${adapter.id}:modelPicker`, '候选模型 modelPicker', force, fileChain.get(file),
+        );
+        if (picker && picker !== 'absent') {
+          if (picker.action === 'conflict') conflicts.push(picker);
+          else {
+            ops.push(picker);
+            if (picker.nextContent !== undefined) fileChain.set(file, picker.nextContent);
+          }
+        }
+      }
       const op = await planEnvRemove(adapter, adapter.env, state, force, chainForFile(adapter.env.file, fileChain));
       if (op === undefined) skipped.push({ id: adapter.id, label: adapter.label, reason: '没有记录在案的 env 键' });
       else if (op.action === 'conflict') conflicts.push(op);
@@ -845,8 +876,8 @@ async function planEntryRemove(
   if (found === undefined) return rec !== undefined ? 'absent' : undefined;
   const text = found.content;
   const effective = chainFrom ?? text;
-  const kind: OpKind = stateKey.endsWith(':provider') ? 'provider-entry' : 'mcp-entry';
-  const targetLabel = stateKey.endsWith(':provider') ? 'provider' : 'mcp';
+  const targetLabel = stateKey.endsWith(':modelPicker') ? 'modelPicker' : stateKey.endsWith(':provider') ? 'provider' : 'mcp';
+  const kind: OpKind = targetLabel === 'modelPicker' ? 'model-keys' : targetLabel === 'provider' ? 'provider-entry' : 'mcp-entry';
   const path = target.path;
 
   let current: unknown;
