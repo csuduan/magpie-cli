@@ -1,0 +1,50 @@
+{
+  "name": "magpie-cli",
+  "version": "0.5.0",
+  "description": "Wire every local coding agent to a server-side magpie gateway (MCP router hub + model gateway), with preview, backup, atomic writes and restore.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "magpie-cli": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "docs/DESIGN.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test \".test-out/test/**/*.test.js\"",
+    "prepublishOnly": "npm run build && npm test",
+    "start": "node dist/cli.js"
+  },
+  "keywords": [
+    "magpie",
+    "mcp",
+    "mcp-router",
+    "claude-code",
+    "codex",
+    "opencode",
+    "gemini-cli",
+    "pi",
+    "dsh",
+    "hermes",
+    "agent",
+    "config-sync"
+  ],
+  "dependencies": {
+    "jsonc-parser": "^3.3.1",
+    "smol-toml": "^1.9.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "~5.9.3"
+  }
+}
