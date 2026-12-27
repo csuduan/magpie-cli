@@ -4,7 +4,7 @@
 
 ## 开始
 
-需要 Node.js ≥ 20。从源码安装：`npm ci && npm run build && npm i -g .`。本地安装可能使用符号链接，移动项目后请重新安装。
+需要 Node.js ≥ 20。从 npm 安装：`npm i -g @csuduan/magpie-cli`（命令为 `magpie-cli`）。从源码安装：`npm ci && npm i -g .`（`npm ci` 经 `prepare` 脚本自动构建）。本地安装可能使用符号链接，移动项目后请重新安装。
 
 在交互终端运行：
 

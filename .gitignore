@@ -1,6 +1,6 @@
 node_modules/
+dist/
 .test-out/
 *.tsbuildinfo
 .DS_Store
-# dist/ is deliberately committed so `npm i -g git+https://…` works without a toolchain.
 # magpie-cli never prints or stores your gateway key here; its own state lives in ~/.magpie-cli.

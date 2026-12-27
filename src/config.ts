@@ -40,7 +40,7 @@ export interface AgentOverride {
 }
 
 export interface MagpieCliConfig {
-  /** magpie 网关地址，例如 http://nas.tsing.cc:3425（不带末尾斜杠）。 */
+  /** magpie 网关地址，例如 http://magpie.example.com:3425（不带末尾斜杠）。 */
   server?: string;
   /** 网关密钥。建议用 MAGPIE_GATEWAY_KEY 环境变量而非写入此文件（--save-key 才落盘）。 */
   key?: string;
